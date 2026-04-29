@@ -1,0 +1,180 @@
+{% extends 'base.html' %}
+{% block title %}Productos{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h4 class="fw-bold mb-0"><i class="bi bi-box-seam"></i> Productos</h4>
+  <button class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#modalNuevo">
+    <i class="bi bi-plus-lg"></i> Nuevo producto
+  </button>
+</div>
+
+<div class="card shadow-sm">
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table table-hover mb-0">
+        <thead class="table-light">
+          <tr>
+            <th>#</th>
+            <th>Nombre</th>
+            <th>Categoría</th>
+            <th>Proveedor</th>
+            <th>Precio</th>
+            <th>Stock</th>
+            <th>Estado</th>
+            <th>Acciones</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for p in productos %}
+          <tr>
+            <td>{{ p.id }}</td>
+            <td>{{ p.nombre }}</td>
+            <td><span class="badge bg-secondary">{{ p.categoria }}</span></td>
+            <td>{{ p.proveedor }}</td>
+            <td>Q {{ "%.2f"|format(p.precio|float) }}</td>
+            <td>
+              <span class="fw-semibold {% if p.stock < 5 %}text-danger{% elif p.stock < 15 %}text-warning{% else %}text-success{% endif %}">
+                {{ p.stock }}
+              </span>
+            </td>
+            <td>
+              {% if p.activo %}
+                <span class="badge bg-success">Activo</span>
+              {% else %}
+                <span class="badge bg-secondary">Inactivo</span>
+              {% endif %}
+            </td>
+            <td>
+              <button class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#modalEditar{{ p.id }}">
+                <i class="bi bi-pencil"></i>
+              </button>
+              {% if p.activo %}
+              <form method="POST" action="{{ url_for('producto_eliminar', pid=p.id) }}" class="d-inline"
+                    onsubmit="return confirm('¿Desactivar este producto?')">
+                <button class="btn btn-sm btn-outline-danger"><i class="bi bi-slash-circle"></i></button>
+              </form>
+              {% endif %}
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="8" class="text-center text-muted py-3">No hay productos registrados.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Modal Nuevo -->
+<div class="modal fade" id="modalNuevo" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <form method="POST" action="{{ url_for('producto_nuevo') }}">
+        <div class="modal-header bg-white">
+          <h5 class="modal-title fw-bold">Nuevo producto</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <div class="mb-2">
+            <label class="form-label">Nombre *</label>
+            <input type="text" name="nombre" class="form-control" required>
+          </div>
+          <div class="mb-2">
+            <label class="form-label">Descripción</label>
+            <textarea name="descripcion" class="form-control" rows="2"></textarea>
+          </div>
+          <div class="row g-2 mb-2">
+            <div class="col">
+              <label class="form-label">Precio *</label>
+              <input type="number" name="precio" class="form-control" step="0.01" min="0" required>
+            </div>
+            <div class="col">
+              <label class="form-label">Stock *</label>
+              <input type="number" name="stock" class="form-control" min="0" required>
+            </div>
+          </div>
+          <div class="mb-2">
+            <label class="form-label">Categoría *</label>
+            <select name="id_categoria" class="form-select" required>
+              <option value="">Seleccionar...</option>
+              {% for c in categorias %}
+              <option value="{{ c.id }}">{{ c.nombre }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="mb-2">
+            <label class="form-label">Proveedor *</label>
+            <select name="id_proveedor" class="form-select" required>
+              <option value="">Seleccionar...</option>
+              {% for pr in proveedores %}
+              <option value="{{ pr.id }}">{{ pr.nombre }}</option>
+              {% endfor %}
+            </select>
+          </div>
+        </div>
+        <div class="modal-footer bg-white">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Guardar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- Modales Editar -->
+{% for p in productos %}
+<div class="modal fade" id="modalEditar{{ p.id }}" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <form method="POST" action="{{ url_for('producto_editar', pid=p.id) }}">
+        <div class="modal-header bg-white">
+          <h5 class="modal-title fw-bold">Editar producto</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <div class="mb-2">
+            <label class="form-label">Nombre *</label>
+            <input type="text" name="nombre" class="form-control" value="{{ p.nombre }}" required>
+          </div>
+          <div class="mb-2">
+            <label class="form-label">Descripción</label>
+            <textarea name="descripcion" class="form-control" rows="2">{{ p.descripcion or '' }}</textarea>
+          </div>
+          <div class="row g-2 mb-2">
+            <div class="col">
+              <label class="form-label">Precio *</label>
+              <input type="number" name="precio" class="form-control" step="0.01" min="0" value="{{ p.precio }}" required>
+            </div>
+            <div class="col">
+              <label class="form-label">Stock *</label>
+              <input type="number" name="stock" class="form-control" min="0" value="{{ p.stock }}" required>
+            </div>
+          </div>
+          <div class="mb-2">
+            <label class="form-label">Categoría *</label>
+            <select name="id_categoria" class="form-select" required>
+              {% for c in categorias %}
+              <option value="{{ c.id }}" {% if c.nombre == p.categoria %}selected{% endif %}>{{ c.nombre }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="mb-2">
+            <label class="form-label">Proveedor *</label>
+            <select name="id_proveedor" class="form-select" required>
+              {% for pr in proveedores %}
+              <option value="{{ pr.id }}" {% if pr.nombre == p.proveedor %}selected{% endif %}>{{ pr.nombre }}</option>
+              {% endfor %}
+            </select>
+          </div>
+        </div>
+        <div class="modal-footer bg-white">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Actualizar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endfor %}
+{% endblock %}

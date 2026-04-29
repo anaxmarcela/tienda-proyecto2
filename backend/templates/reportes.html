@@ -1,0 +1,201 @@
+{% extends 'base.html' %}
+{% block title %}Reportes{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h4 class="fw-bold mb-0"><i class="bi bi-bar-chart-line"></i> Reportes</h4>
+  <a href="{{ url_for('exportar_csv') }}" class="btn btn-success btn-sm">
+    <i class="bi bi-download"></i> Exportar CSV
+  </a>
+</div>
+
+<ul class="nav nav-tabs mb-3" id="reportesTabs">
+  <li class="nav-item">
+    <a class="nav-link active" data-bs-toggle="tab" href="#ventas-cliente">Ventas por cliente</a>
+  </li>
+  <li class="nav-item">
+    <a class="nav-link" data-bs-toggle="tab" href="#mas-vendidos">Más vendidos</a>
+  </li>
+  <li class="nav-item">
+    <a class="nav-link" data-bs-toggle="tab" href="#stock-bajo">Stock bajo promedio</a>
+  </li>
+  <li class="nav-item">
+    <a class="nav-link" data-bs-toggle="tab" href="#clientes-activos">Clientes activos</a>
+  </li>
+  <li class="nav-item">
+    <a class="nav-link" data-bs-toggle="tab" href="#ventas-mensuales">Ventas mensuales</a>
+  </li>
+</ul>
+
+<div class="tab-content">
+
+  <!-- Ventas por cliente -->
+  <div class="tab-pane fade show active" id="ventas-cliente">
+    <div class="card shadow-sm">
+      <div class="card-body p-0">
+        <div class="table-responsive">
+          <table class="table table-hover mb-0">
+            <thead class="table-light">
+              <tr>
+                <th>Cliente</th>
+                <th class="text-center">Núm. ventas</th>
+                <th class="text-end">Total compras</th>
+                <th class="text-end">Promedio</th>
+                <th class="text-end">Venta máxima</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for r in ventas_cliente %}
+              <tr>
+                <td>{{ r.nombre }} {{ r.apellido }}</td>
+                <td class="text-center">{{ r.num_ventas }}</td>
+                <td class="text-end">Q {{ "%.2f"|format(r.total_compras|float) }}</td>
+                <td class="text-end">Q {{ "%.2f"|format(r.promedio_venta|float) }}</td>
+                <td class="text-end">Q {{ "%.2f"|format(r.venta_maxima|float) }}</td>
+              </tr>
+              {% else %}
+              <tr><td colspan="5" class="text-center text-muted py-3">Sin datos.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Más vendidos -->
+  <div class="tab-pane fade" id="mas-vendidos">
+    <div class="card shadow-sm">
+      <div class="card-body p-0">
+        <div class="table-responsive">
+          <table class="table table-hover mb-0">
+            <thead class="table-light">
+              <tr>
+                <th>Producto</th>
+                <th>Categoría</th>
+                <th class="text-center">Unidades vendidas</th>
+                <th class="text-end">Ingresos</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for r in mas_vendidos %}
+              <tr>
+                <td>{{ r.nombre }}</td>
+                <td><span class="badge bg-secondary">{{ r.categoria }}</span></td>
+                <td class="text-center">{{ r.total_vendido }}</td>
+                <td class="text-end">Q {{ "%.2f"|format(r.ingresos_total|float) }}</td>
+              </tr>
+              {% else %}
+              <tr><td colspan="4" class="text-center text-muted py-3">Sin datos.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Stock bajo promedio -->
+  <div class="tab-pane fade" id="stock-bajo">
+    <div class="card shadow-sm">
+      <div class="card-body p-0">
+        <div class="table-responsive">
+          <table class="table table-hover mb-0">
+            <thead class="table-light">
+              <tr>
+                <th>Producto</th>
+                <th class="text-center">Stock actual</th>
+                <th class="text-end">Precio</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for r in stock_bajo %}
+              <tr>
+                <td>{{ r.nombre }}</td>
+                <td class="text-center">
+                  <span class="fw-semibold {% if r.stock < 5 %}text-danger{% else %}text-warning{% endif %}">
+                    {{ r.stock }}
+                  </span>
+                </td>
+                <td class="text-end">Q {{ "%.2f"|format(r.precio|float) }}</td>
+              </tr>
+              {% else %}
+              <tr><td colspan="3" class="text-center text-muted py-3">Sin datos.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Clientes activos -->
+  <div class="tab-pane fade" id="clientes-activos">
+    <div class="card shadow-sm">
+      <div class="card-body p-0">
+        <div class="table-responsive">
+          <table class="table table-hover mb-0">
+            <thead class="table-light">
+              <tr>
+                <th>Nombre</th>
+                <th>Email</th>
+                <th>Teléfono</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for r in clientes_activos %}
+              <tr>
+                <td>{{ r.nombre }} {{ r.apellido }}</td>
+                <td>{{ r.email or '—' }}</td>
+                <td>{{ r.telefono or '—' }}</td>
+              </tr>
+              {% else %}
+              <tr><td colspan="3" class="text-center text-muted py-3">Sin datos.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Ventas mensuales -->
+  <div class="tab-pane fade" id="ventas-mensuales">
+    <div class="card shadow-sm">
+      <div class="card-header bg-white d-flex justify-content-between align-items-center">
+        <span class="fw-semibold">Resumen mensual</span>
+        <a href="{{ url_for('exportar_csv') }}" class="btn btn-sm btn-outline-success">
+          <i class="bi bi-file-earmark-spreadsheet"></i> Descargar CSV
+        </a>
+      </div>
+      <div class="card-body p-0">
+        <div class="table-responsive">
+          <table class="table table-hover mb-0">
+            <thead class="table-light">
+              <tr>
+                <th>Mes</th>
+                <th class="text-center">Núm. ventas</th>
+                <th class="text-end">Total</th>
+                <th class="text-end">Promedio</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for r in ventas_mensuales %}
+              <tr>
+                <td>{{ r.mes.strftime('%B %Y') }}</td>
+                <td class="text-center">{{ r.num_ventas }}</td>
+                <td class="text-end">Q {{ "%.2f"|format(r.total_mes|float) }}</td>
+                <td class="text-end">Q {{ "%.2f"|format(r.promedio_mes|float) }}</td>
+              </tr>
+              {% else %}
+              <tr><td colspan="4" class="text-center text-muted py-3">Sin datos.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}

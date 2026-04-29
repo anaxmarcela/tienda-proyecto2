@@ -1,0 +1,85 @@
+{% extends 'base.html' %}
+{% block title %}Detalle Venta #{{ venta.venta_id }}{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h4 class="fw-bold mb-0">
+    <i class="bi bi-receipt"></i> Venta #{{ venta.venta_id }}
+  </h4>
+  <a href="{{ url_for('ventas') }}" class="btn btn-sm btn-outline-secondary">
+    <i class="bi bi-arrow-left"></i> Volver
+  </a>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-md-3">
+    <div class="card shadow-sm h-100">
+      <div class="card-body">
+        <p class="text-muted small mb-1">Fecha</p>
+        <p class="fw-semibold mb-0">{{ venta.fecha.strftime('%d/%m/%Y %H:%M') }}</p>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card shadow-sm h-100">
+      <div class="card-body">
+        <p class="text-muted small mb-1">Estado</p>
+        <span class="badge fs-6 {% if venta.estado == 'completada' %}bg-success{% elif venta.estado == 'anulada' %}bg-danger{% else %}bg-warning text-dark{% endif %}">
+          {{ venta.estado }}
+        </span>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card shadow-sm h-100">
+      <div class="card-body">
+        <p class="text-muted small mb-1">Cliente</p>
+        <p class="fw-semibold mb-0">{{ venta.cliente }}</p>
+        <p class="text-muted small mb-0">{{ venta.cliente_telefono or '—' }}</p>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card shadow-sm h-100">
+      <div class="card-body">
+        <p class="text-muted small mb-1">Empleado</p>
+        <p class="fw-semibold mb-0">{{ venta.empleado }}</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card shadow-sm">
+  <div class="card-header bg-white fw-semibold">Productos vendidos</div>
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table mb-0">
+        <thead class="table-light">
+          <tr>
+            <th>Producto</th>
+            <th class="text-center">Cantidad</th>
+            <th class="text-end">Precio unitario</th>
+            <th class="text-end">Subtotal</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for d in detalle %}
+          <tr>
+            <td>{{ d.nombre }}</td>
+            <td class="text-center">{{ d.cantidad }}</td>
+            <td class="text-end">Q {{ "%.2f"|format(d.precio_unitario|float) }}</td>
+            <td class="text-end">Q {{ "%.2f"|format(d.subtotal|float) }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+        <tfoot>
+          <tr>
+            <td colspan="3" class="text-end fw-bold">Total</td>
+            <td class="text-end fw-bold">Q {{ "%.2f"|format(venta.total|float) }}</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

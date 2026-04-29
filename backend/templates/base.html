@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}Tienda{% endblock %} · Sistema de Inventario</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+  <style>
+    body { background: #F7F3ED; color: #422B23; }
+
+    .navbar { background: #422B23 !important; }
+    .navbar-brand { color: #F7F3ED !important; }
+    .navbar .text-white-50 { color: #EFD8D6 !important; }
+
+    .sidebar { min-height: calc(100vh - 56px); background: #fff; border-right: 1px solid #EFD8D6; }
+    .sidebar .nav-link { color: #422B23; border-radius: 6px; margin: 2px 8px; }
+    .sidebar .nav-link:hover { background: #EFD8D6; color: #422B23; }
+    .sidebar .nav-link.active { background: #DBA1A2; color: #fff; }
+    .sidebar .nav-link i { width: 20px; }
+    .sidebar p.text-muted { color: #C2C6B9 !important; }
+
+    .main-content { padding: 1.5rem; }
+    .stat-card { border: none; border-radius: 12px; }
+    .table-responsive { border-radius: 8px; }
+
+    .border-primary { border-color: #DBA1A2 !important; }
+    .border-success { border-color: #C2C6B9 !important; }
+    .border-warning { border-color: #EFD8D6 !important; }
+    .border-info    { border-color: #422B23 !important; }
+
+    .text-primary { color: #DBA1A2 !important; }
+    .text-success { color: #C2C6B9 !important; }
+    .text-warning { color: #DBA1A2 !important; }
+    .text-info    { color: #422B23 !important; }
+
+    .btn-primary { background: #DBA1A2; border-color: #DBA1A2; color: #fff; }
+    .btn-primary:hover, .btn-primary:focus { background: #c98f90; border-color: #c98f90; color: #fff; }
+    .btn-outline-primary { color: #DBA1A2; border-color: #DBA1A2; }
+    .btn-outline-primary:hover { background: #DBA1A2; border-color: #DBA1A2; color: #fff; }
+
+    .btn-success { background: #422B23; border-color: #422B23; color: #fff; }
+    .btn-success:hover, .btn-success:focus { background: #5a3a30; border-color: #5a3a30; color: #fff; }
+    .btn-outline-success { color: #422B23; border-color: #422B23; }
+    .btn-outline-success:hover { background: #422B23; color: #fff; }
+
+    .btn-outline-secondary { color: #C2C6B9; border-color: #C2C6B9; }
+    .btn-outline-secondary:hover { background: #C2C6B9; border-color: #C2C6B9; color: #422B23; }
+
+    .badge.bg-primary { background: #DBA1A2 !important; }
+    .badge.bg-secondary { background: #C2C6B9 !important; color: #422B23 !important; }
+
+    a { color: #DBA1A2; }
+    a:hover { color: #422B23; }
+
+    .table-light { background-color: #F7F3ED !important; }
+    .table-light th { color: #422B23; }
+
+    .card-header.bg-white { border-bottom: 1px solid #EFD8D6; }
+    .card-footer.bg-white { border-top: 1px solid #EFD8D6; }
+
+    .nav-tabs .nav-link { color: #422B23; }
+    .nav-tabs .nav-link:hover { color: #DBA1A2; border-color: #EFD8D6 #EFD8D6 transparent; }
+    .nav-tabs .nav-link.active { color: #422B23; border-color: #DBA1A2 #DBA1A2 #fff; font-weight: 600; }
+
+    .alert-success { background: #EFD8D6; border-color: #DBA1A2; color: #422B23; }
+    .alert-danger  { background: #f5e0e0; border-color: #DBA1A2; color: #422B23; }
+    .alert-warning { background: #EFD8D6; border-color: #C2C6B9; color: #422B23; }
+    .alert-info    { background: #F7F3ED; border-color: #C2C6B9; color: #422B23; }
+    .btn-close { filter: invert(20%) sepia(20%) saturate(500%) hue-rotate(320deg); }
+
+    .form-control:focus, .form-select:focus {
+      border-color: #DBA1A2;
+      box-shadow: 0 0 0 0.2rem rgba(219,161,162,0.25);
+    }
+
+    .modal-header { border-bottom-color: #EFD8D6; }
+    .modal-footer { border-top-color: #EFD8D6; }
+  </style>
+</head>
+<body>
+
+{% if session.user_id %}
+<nav class="navbar navbar-expand-lg navbar-dark bg-primary py-2">
+  <div class="container-fluid">
+    <a class="navbar-brand fw-bold" href="{{ url_for('index') }}">
+      <i class="bi bi-shop-window"></i> TiendaDB
+    </a>
+    <div class="ms-auto d-flex align-items-center gap-3">
+      <span class="text-white-50 small"><i class="bi bi-person-circle"></i> {{ session.username }}
+        <span class="badge bg-light text-dark">{{ session.rol }}</span>
+      </span>
+      <a class="btn btn-sm btn-outline-light" href="{{ url_for('logout') }}">
+        <i class="bi bi-box-arrow-right"></i> Salir
+      </a>
+    </div>
+  </div>
+</nav>
+
+<div class="container-fluid">
+  <div class="row">
+    <div class="col-md-2 sidebar py-3">
+      <p class="text-muted small fw-semibold px-3 mb-1">MENÚ</p>
+      <ul class="nav flex-column">
+        <li class="nav-item">
+          <a class="nav-link {% if request.endpoint == 'index' %}active{% endif %}"
+             href="{{ url_for('index') }}">
+            <i class="bi bi-speedometer2"></i> Dashboard
+          </a>
+        </li>
+        <li class="nav-item">
+          <a class="nav-link {% if request.endpoint in ['productos','producto_nuevo','producto_editar','producto_eliminar'] %}active{% endif %}"
+             href="{{ url_for('productos') }}">
+            <i class="bi bi-box-seam"></i> Productos
+          </a>
+        </li>
+        <li class="nav-item">
+          <a class="nav-link {% if request.endpoint in ['clientes','cliente_nuevo','cliente_editar','cliente_eliminar'] %}active{% endif %}"
+             href="{{ url_for('clientes') }}">
+            <i class="bi bi-people"></i> Clientes
+          </a>
+        </li>
+        <li class="nav-item">
+          <a class="nav-link {% if request.endpoint == 'ventas' %}active{% endif %}"
+             href="{{ url_for('ventas') }}">
+            <i class="bi bi-receipt"></i> Ventas
+          </a>
+        </li>
+        <li class="nav-item">
+          <a class="nav-link {% if request.endpoint == 'venta_nueva' %}active{% endif %}"
+             href="{{ url_for('venta_nueva') }}">
+            <i class="bi bi-cart-plus"></i> Nueva Venta
+          </a>
+        </li>
+        <li class="nav-item">
+          <a class="nav-link {% if request.endpoint == 'reportes' %}active{% endif %}"
+             href="{{ url_for('reportes') }}">
+            <i class="bi bi-bar-chart-line"></i> Reportes
+          </a>
+        </li>
+      </ul>
+    </div>
+
+    <div class="col-md-10 main-content">
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+          {% for cat, msg in messages %}
+          <div class="alert alert-{{ cat }} alert-dismissible fade show" role="alert">
+            <i class="bi bi-{% if cat=='success' %}check-circle{% elif cat=='danger' %}exclamation-triangle{% elif cat=='warning' %}exclamation-circle{% else %}info-circle{% endif %}"></i>
+            {{ msg }}
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+          </div>
+          {% endfor %}
+        {% endif %}
+      {% endwith %}
+
+      {% block content %}{% endblock %}
+    </div>
+  </div>
+</div>
+
+{% else %}
+<div class="container">
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+      {% for cat, msg in messages %}
+      <div class="alert alert-{{ cat }} alert-dismissible fade show mt-3" role="alert">
+        {{ msg }}
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+      </div>
+      {% endfor %}
+    {% endif %}
+  {% endwith %}
+  {{ self.content() }}
+</div>
+{% endif %}
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>
