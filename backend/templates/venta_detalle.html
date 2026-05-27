@@ -6,9 +6,19 @@
   <h4 class="fw-bold mb-0">
     <i class="bi bi-receipt"></i> Venta #{{ venta.venta_id }}
   </h4>
-  <a href="{{ url_for('ventas') }}" class="btn btn-sm btn-outline-secondary">
-    <i class="bi bi-arrow-left"></i> Volver
-  </a>
+  <div class="d-flex gap-2">
+    {% if session.rol in ['admin','gerente'] and venta.estado != 'anulada' %}
+    <form method="POST" action="{{ url_for('venta_anular', vid=venta.venta_id) }}"
+          onsubmit="return confirm('¿Anular la venta #{{ venta.venta_id }}? Se restaurará el stock.')">
+      <button class="btn btn-sm btn-outline-danger">
+        <i class="bi bi-x-circle"></i> Anular venta
+      </button>
+    </form>
+    {% endif %}
+    <a href="{{ url_for('ventas') }}" class="btn btn-sm btn-outline-secondary">
+      <i class="bi bi-arrow-left"></i> Volver
+    </a>
+  </div>
 </div>
 
 <div class="row g-3 mb-4">

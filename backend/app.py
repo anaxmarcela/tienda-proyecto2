@@ -1,39 +1,133 @@
 import os
 import csv
 import io
+import json
 import time
+from functools import wraps
+
 import psycopg2
 import psycopg2.extras
 from flask import (Flask, render_template, request, redirect, url_for,
                    session, flash, jsonify, Response)
+from flask_sqlalchemy import SQLAlchemy
+from sqlalchemy import text
 from werkzeug.security import generate_password_hash, check_password_hash
-from functools import wraps
 
 app = Flask(__name__)
 app.secret_key = os.environ.get('SECRET_KEY', 'dev_secret_key')
 
-DB_CONFIG = {
-    'host':     os.environ.get('DB_HOST', 'localhost'),
-    'port':     os.environ.get('DB_PORT', '5432'),
-    'dbname':   os.environ.get('DB_NAME', 'tienda_db'),
-    'user':     os.environ.get('DB_USER', 'proy2'),
-    'password': os.environ.get('DB_PASSWORD', 'secret'),
-}
+DB_HOST     = os.environ.get('DB_HOST', 'localhost')
+DB_PORT     = os.environ.get('DB_PORT', '5432')
+DB_NAME     = os.environ.get('DB_NAME', 'tienda_db')
+DB_USER     = os.environ.get('DB_USER', 'proy3')
+DB_PASSWORD = os.environ.get('DB_PASSWORD', 'secret')
+
+app.config['SQLALCHEMY_DATABASE_URI'] = (
+    f"postgresql+psycopg2://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
+)
+app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+
+db = SQLAlchemy(app)
 
 
-def get_db():
-    conn = psycopg2.connect(**DB_CONFIG)
+# ─── Modelos ORM ────────────────────────────────────────────────────────────
+
+class Categoria(db.Model):
+    __tablename__ = 'categorias'
+    id          = db.Column(db.Integer, primary_key=True)
+    nombre      = db.Column(db.String(100), nullable=False)
+    descripcion = db.Column(db.Text)
+
+class Proveedor(db.Model):
+    __tablename__ = 'proveedores'
+    id        = db.Column(db.Integer, primary_key=True)
+    nombre    = db.Column(db.String(150), nullable=False)
+    telefono  = db.Column(db.String(20))
+    email     = db.Column(db.String(150))
+    direccion = db.Column(db.Text)
+    activo    = db.Column(db.Boolean, nullable=False, default=True)
+
+class Empleado(db.Model):
+    __tablename__    = 'empleados'
+    id               = db.Column(db.Integer, primary_key=True)
+    nombre           = db.Column(db.String(100), nullable=False)
+    apellido         = db.Column(db.String(100), nullable=False)
+    email            = db.Column(db.String(150), unique=True, nullable=False)
+    telefono         = db.Column(db.String(20))
+    cargo            = db.Column(db.String(100), nullable=False)
+    fecha_contrato   = db.Column(db.Date, nullable=False)
+
+class Usuario(db.Model):
+    __tablename__   = 'usuarios'
+    id              = db.Column(db.Integer, primary_key=True)
+    username        = db.Column(db.String(50), unique=True, nullable=False)
+    password_hash   = db.Column(db.String(255), nullable=False)
+    id_empleado     = db.Column(db.Integer, db.ForeignKey('empleados.id', ondelete='SET NULL'))
+    rol             = db.Column(db.String(20), nullable=False, default='vendedor')
+    activo          = db.Column(db.Boolean, nullable=False, default=True)
+
+class Cliente(db.Model):
+    __tablename__   = 'clientes'
+    id              = db.Column(db.Integer, primary_key=True)
+    nombre          = db.Column(db.String(100), nullable=False)
+    apellido        = db.Column(db.String(100), nullable=False)
+    email           = db.Column(db.String(150), unique=True)
+    telefono        = db.Column(db.String(20))
+    direccion       = db.Column(db.Text)
+    fecha_registro  = db.Column(db.Date, nullable=False, server_default=db.func.current_date())
+
+class Producto(db.Model):
+    __tablename__  = 'productos'
+    id             = db.Column(db.Integer, primary_key=True)
+    nombre         = db.Column(db.String(150), nullable=False)
+    descripcion    = db.Column(db.Text)
+    precio         = db.Column(db.Numeric(10, 2), nullable=False)
+    stock          = db.Column(db.Integer, nullable=False, default=0)
+    id_categoria   = db.Column(db.Integer, db.ForeignKey('categorias.id'), nullable=False)
+    id_proveedor   = db.Column(db.Integer, db.ForeignKey('proveedores.id'), nullable=False)
+    activo         = db.Column(db.Boolean, nullable=False, default=True)
+    categoria      = db.relationship('Categoria', backref='productos')
+    proveedor      = db.relationship('Proveedor', backref='productos')
+
+class Venta(db.Model):
+    __tablename__  = 'ventas'
+    id             = db.Column(db.Integer, primary_key=True)
+    fecha          = db.Column(db.DateTime, nullable=False, server_default=db.func.now())
+    id_cliente     = db.Column(db.Integer, db.ForeignKey('clientes.id'), nullable=False)
+    id_empleado    = db.Column(db.Integer, db.ForeignKey('empleados.id'), nullable=False)
+    total          = db.Column(db.Numeric(10, 2), nullable=False, default=0)
+    estado         = db.Column(db.String(20), nullable=False, default='completada')
+
+class DetalleVenta(db.Model):
+    __tablename__    = 'detalle_ventas'
+    id               = db.Column(db.Integer, primary_key=True)
+    id_venta         = db.Column(db.Integer, db.ForeignKey('ventas.id'), nullable=False)
+    id_producto      = db.Column(db.Integer, db.ForeignKey('productos.id'), nullable=False)
+    cantidad         = db.Column(db.Integer, nullable=False)
+    precio_unitario  = db.Column(db.Numeric(10, 2), nullable=False)
+    subtotal         = db.Column(db.Numeric(10, 2), nullable=False)
+
+
+# ─── Helpers de conexión psycopg2 (para PROCEDUREs con COMMIT/ROLLBACK) ─────
+
+def get_raw_conn():
+    conn = psycopg2.connect(
+        host=DB_HOST, port=DB_PORT, dbname=DB_NAME,
+        user=DB_USER, password=DB_PASSWORD
+    )
     return conn
 
+
+# ─── Inicio y seed ───────────────────────────────────────────────────────────
 
 def wait_for_db(retries=15, delay=2):
     for i in range(retries):
         try:
-            conn = get_db()
-            conn.close()
+            with app.app_context():
+                db.session.execute(text('SELECT 1'))
             print('Base de datos lista.')
             return
-        except psycopg2.OperationalError:
+        except Exception:
             print(f'Esperando la base de datos... intento {i+1}/{retries}')
             time.sleep(delay)
     raise RuntimeError('No se pudo conectar a la base de datos.')
@@ -41,27 +135,31 @@ def wait_for_db(retries=15, delay=2):
 
 def seed_default_users():
     users = [
-        ('admin',     'admin123',    'admin',   1),
-        ('vendedor1', 'vendedor123', 'vendedor', 2),
-        ('vendedor2', 'vendedor123', 'vendedor', 3),
+        ('admin',      'admin123',     'admin',      1),
+        ('gerente1',   'gerente123',   'gerente',    2),
+        ('vendedor1',  'vendedor123',  'vendedor',   3),
+        ('cajero1',    'cajero123',    'cajero',     4),
+        ('bodeguero1', 'bodeguero123', 'bodeguero',  5),
     ]
     try:
-        conn = get_db()
-        conn.autocommit = True
-        cur = conn.cursor()
-        for username, password, rol, emp_id in users:
-            cur.execute('SELECT id FROM usuarios WHERE username = %s', (username,))
-            if not cur.fetchone():
-                phash = generate_password_hash(password)
-                cur.execute(
-                    'INSERT INTO usuarios (username, password_hash, id_empleado, rol) VALUES (%s,%s,%s,%s)',
-                    (username, phash, emp_id, rol)
-                )
-        cur.close()
-        conn.close()
+        with app.app_context():
+            for username, password, rol, emp_id in users:
+                exists = db.session.execute(
+                    text('SELECT id FROM usuarios WHERE username = :u'), {'u': username}
+                ).fetchone()
+                if not exists:
+                    phash = generate_password_hash(password)
+                    db.session.execute(
+                        text('INSERT INTO usuarios (username, password_hash, id_empleado, rol) '
+                             'VALUES (:u, :ph, :e, :r)'),
+                        {'u': username, 'ph': phash, 'e': emp_id, 'r': rol}
+                    )
+            db.session.commit()
     except Exception as e:
         print(f'Error al crear usuarios por defecto: {e}')
 
+
+# ─── Decoradores de autenticación y roles ────────────────────────────────────
 
 def login_required(f):
     @wraps(f)
@@ -72,18 +170,32 @@ def login_required(f):
     return decorated
 
 
+def roles_required(*roles):
+    def decorator(f):
+        @wraps(f)
+        def decorated(*args, **kwargs):
+            if 'user_id' not in session:
+                return redirect(url_for('login'))
+            if session.get('rol') not in roles:
+                flash('No tienes permiso para acceder a esta sección.', 'warning')
+                return redirect(url_for('index'))
+            return f(*args, **kwargs)
+        return decorated
+    return decorator
+
+
+# ─── Autenticación ──────────────────────────────────────────────────────────
+
 @app.route('/login', methods=['GET', 'POST'])
 def login():
     if request.method == 'POST':
         username = request.form.get('username', '').strip()
         password = request.form.get('password', '')
         try:
-            conn = get_db()
-            cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-            cur.execute('SELECT * FROM usuarios WHERE username = %s AND activo = TRUE', (username,))
-            user = cur.fetchone()
-            cur.close()
-            conn.close()
+            user = db.session.execute(
+                text('SELECT * FROM usuarios WHERE username = :u AND activo = TRUE'),
+                {'u': username}
+            ).mappings().fetchone()
         except Exception as e:
             flash(f'Error de conexión: {e}', 'danger')
             return render_template('login.html')
@@ -103,32 +215,30 @@ def logout():
     return redirect(url_for('login'))
 
 
+# ─── Dashboard ───────────────────────────────────────────────────────────────
+
 @app.route('/')
 @login_required
 def index():
-    conn = get_db()
-    cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+    total_productos = db.session.execute(
+        text('SELECT COUNT(*) FROM productos WHERE activo = TRUE')
+    ).scalar()
+    total_clientes = db.session.execute(
+        text('SELECT COUNT(*) FROM clientes')
+    ).scalar()
+    total_ventas = db.session.execute(
+        text("SELECT COUNT(*) FROM ventas WHERE estado = 'completada'")
+    ).scalar()
+    total_ingresos = db.session.execute(
+        text("SELECT COALESCE(SUM(total), 0) FROM ventas WHERE estado = 'completada'")
+    ).scalar()
+    ultimas_ventas = db.session.execute(
+        text('SELECT * FROM vista_ventas_detalle ORDER BY fecha DESC LIMIT 5')
+    ).mappings().fetchall()
+    stock_bajo = db.session.execute(
+        text('SELECT nombre, stock FROM productos WHERE activo = TRUE AND stock < 10 ORDER BY stock ASC')
+    ).mappings().fetchall()
 
-    cur.execute('SELECT COUNT(*) AS total FROM productos WHERE activo = TRUE')
-    total_productos = cur.fetchone()['total']
-
-    cur.execute('SELECT COUNT(*) AS total FROM clientes')
-    total_clientes = cur.fetchone()['total']
-
-    cur.execute("SELECT COUNT(*) AS total FROM ventas WHERE estado = 'completada'")
-    total_ventas = cur.fetchone()['total']
-
-    cur.execute("SELECT COALESCE(SUM(total), 0) AS total FROM ventas WHERE estado = 'completada'")
-    total_ingresos = cur.fetchone()['total']
-
-    cur.execute('SELECT * FROM vista_ventas_detalle ORDER BY fecha DESC LIMIT 5')
-    ultimas_ventas = cur.fetchall()
-
-    cur.execute('SELECT nombre, stock FROM productos WHERE activo = TRUE AND stock < 10 ORDER BY stock ASC')
-    stock_bajo = cur.fetchall()
-
-    cur.close()
-    conn.close()
     return render_template('index.html',
                            total_productos=total_productos,
                            total_clientes=total_clientes,
@@ -138,359 +248,346 @@ def index():
                            stock_bajo=stock_bajo)
 
 
+# ─── Productos (ORM para listado, editar y desactivar; SP para crear) ────────
+
 @app.route('/productos')
 @login_required
 def productos():
-    conn = get_db()
-    cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-    cur.execute('''
-        SELECT p.*, c.nombre AS categoria, pr.nombre AS proveedor
-        FROM productos p
-        JOIN categorias c  ON p.id_categoria = c.id
-        JOIN proveedores pr ON p.id_proveedor = pr.id
-        ORDER BY p.id
-    ''')
-    prods = cur.fetchall()
-    cur.execute('SELECT id, nombre FROM categorias ORDER BY nombre')
-    cats = cur.fetchall()
-    cur.execute('SELECT id, nombre FROM proveedores WHERE activo = TRUE ORDER BY nombre')
-    provs = cur.fetchall()
-    cur.close()
-    conn.close()
+    prods = (Producto.query
+             .join(Categoria, Producto.id_categoria == Categoria.id)
+             .join(Proveedor, Producto.id_proveedor == Proveedor.id)
+             .order_by(Producto.id).all())
+    cats  = Categoria.query.order_by(Categoria.nombre).all()
+    provs = Proveedor.query.filter_by(activo=True).order_by(Proveedor.nombre).all()
     return render_template('productos.html', productos=prods, categorias=cats, proveedores=provs)
 
 
 @app.route('/productos/nuevo', methods=['POST'])
-@login_required
+@roles_required('admin', 'gerente')
 def producto_nuevo():
-    nombre = request.form.get('nombre', '').strip()
-    descripcion = request.form.get('descripcion', '').strip()
-    precio = request.form.get('precio', '0')
-    stock = request.form.get('stock', '0')
+    nombre       = request.form.get('nombre', '').strip()
+    descripcion  = request.form.get('descripcion', '').strip()
+    precio       = request.form.get('precio', '0')
+    stock        = request.form.get('stock', '0')
     id_categoria = request.form.get('id_categoria')
     id_proveedor = request.form.get('id_proveedor')
     try:
-        conn = get_db()
-        conn.autocommit = True
-        cur = conn.cursor()
-        cur.execute(
-            'INSERT INTO productos (nombre, descripcion, precio, stock, id_categoria, id_proveedor) VALUES (%s,%s,%s,%s,%s,%s)',
-            (nombre, descripcion, float(precio), int(stock), int(id_categoria), int(id_proveedor))
-        )
-        cur.close()
-        conn.close()
-        flash('Producto creado correctamente.', 'success')
+        row = db.session.execute(
+            text('SELECT * FROM sp_crear_producto(:n, :d, :p, :s, :cat, :prov)'),
+            {'n': nombre, 'd': descripcion or None, 'p': float(precio),
+             's': int(stock), 'cat': int(id_categoria), 'prov': int(id_proveedor)}
+        ).fetchone()
+        db.session.commit()
+        if row.nuevo_id > 0:
+            flash(row.mensaje, 'success')
+        else:
+            flash(row.mensaje, 'danger')
     except Exception as e:
+        db.session.rollback()
         flash(f'Error al crear producto: {e}', 'danger')
     return redirect(url_for('productos'))
 
 
 @app.route('/productos/<int:pid>/editar', methods=['POST'])
-@login_required
+@roles_required('admin', 'gerente')
 def producto_editar(pid):
-    nombre = request.form.get('nombre', '').strip()
-    descripcion = request.form.get('descripcion', '').strip()
-    precio = request.form.get('precio', '0')
-    stock = request.form.get('stock', '0')
-    id_categoria = request.form.get('id_categoria')
-    id_proveedor = request.form.get('id_proveedor')
+    producto = db.session.get(Producto, pid)
+    if not producto:
+        flash('Producto no encontrado.', 'warning')
+        return redirect(url_for('productos'))
     try:
-        conn = get_db()
-        conn.autocommit = True
-        cur = conn.cursor()
-        cur.execute('''
-            UPDATE productos SET nombre=%s, descripcion=%s, precio=%s, stock=%s,
-            id_categoria=%s, id_proveedor=%s WHERE id=%s
-        ''', (nombre, descripcion, float(precio), int(stock), int(id_categoria), int(id_proveedor), pid))
-        cur.close()
-        conn.close()
+        producto.nombre       = request.form.get('nombre', '').strip()
+        producto.descripcion  = request.form.get('descripcion', '').strip() or None
+        producto.precio       = float(request.form.get('precio', '0'))
+        producto.stock        = int(request.form.get('stock', '0'))
+        producto.id_categoria = int(request.form.get('id_categoria'))
+        producto.id_proveedor = int(request.form.get('id_proveedor'))
+        db.session.commit()
         flash('Producto actualizado.', 'success')
     except Exception as e:
+        db.session.rollback()
         flash(f'Error al editar: {e}', 'danger')
     return redirect(url_for('productos'))
 
 
 @app.route('/productos/<int:pid>/eliminar', methods=['POST'])
-@login_required
+@roles_required('admin')
 def producto_eliminar(pid):
+    producto = db.session.get(Producto, pid)
+    if not producto:
+        flash('Producto no encontrado.', 'warning')
+        return redirect(url_for('productos'))
     try:
-        conn = get_db()
-        conn.autocommit = True
-        cur = conn.cursor()
-        cur.execute('UPDATE productos SET activo = FALSE WHERE id = %s', (pid,))
-        cur.close()
-        conn.close()
+        producto.activo = False
+        db.session.commit()
         flash('Producto desactivado.', 'success')
     except Exception as e:
+        db.session.rollback()
         flash(f'Error al desactivar: {e}', 'danger')
     return redirect(url_for('productos'))
 
 
+@app.route('/productos/<int:pid>/stock', methods=['POST'])
+@roles_required('admin', 'gerente', 'bodeguero')
+def producto_stock(pid):
+    cantidad   = request.form.get('cantidad', '0')
+    operacion  = request.form.get('operacion', 'agregar')
+    try:
+        row = db.session.execute(
+            text('SELECT * FROM sp_actualizar_stock(:pid, :qty, :op)'),
+            {'pid': pid, 'qty': int(cantidad), 'op': operacion}
+        ).fetchone()
+        db.session.commit()
+        flash(row.mensaje, 'success' if row.exito else 'danger')
+    except Exception as e:
+        db.session.rollback()
+        flash(f'Error: {e}', 'danger')
+    return redirect(url_for('productos'))
+
+
+# ─── Clientes (ORM para todo; SP para crear) ─────────────────────────────────
+
 @app.route('/clientes')
-@login_required
+@roles_required('admin', 'gerente', 'vendedor', 'cajero')
 def clientes():
-    conn = get_db()
-    cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-    cur.execute('SELECT * FROM clientes ORDER BY id')
-    lista = cur.fetchall()
-    cur.close()
-    conn.close()
+    lista = Cliente.query.order_by(Cliente.id).all()
     return render_template('clientes.html', clientes=lista)
 
 
 @app.route('/clientes/nuevo', methods=['POST'])
-@login_required
+@roles_required('admin', 'gerente', 'vendedor')
 def cliente_nuevo():
-    nombre = request.form.get('nombre', '').strip()
-    apellido = request.form.get('apellido', '').strip()
-    email = request.form.get('email', '').strip() or None
-    telefono = request.form.get('telefono', '').strip() or None
-    direccion = request.form.get('direccion', '').strip() or None
+    nombre    = request.form.get('nombre', '').strip()
+    apellido  = request.form.get('apellido', '').strip()
+    email     = request.form.get('email', '').strip()
+    telefono  = request.form.get('telefono', '').strip()
+    direccion = request.form.get('direccion', '').strip()
     try:
-        conn = get_db()
-        conn.autocommit = True
-        cur = conn.cursor()
-        cur.execute(
-            'INSERT INTO clientes (nombre, apellido, email, telefono, direccion) VALUES (%s,%s,%s,%s,%s)',
-            (nombre, apellido, email, telefono, direccion)
-        )
-        cur.close()
-        conn.close()
-        flash('Cliente registrado.', 'success')
+        row = db.session.execute(
+            text('SELECT * FROM sp_crear_cliente(:n, :a, :e, :t, :d)'),
+            {'n': nombre, 'a': apellido, 'e': email, 't': telefono, 'd': direccion}
+        ).fetchone()
+        db.session.commit()
+        if row.nuevo_id > 0:
+            flash(row.mensaje, 'success')
+        else:
+            flash(row.mensaje, 'danger')
     except Exception as e:
+        db.session.rollback()
         flash(f'Error al registrar cliente: {e}', 'danger')
     return redirect(url_for('clientes'))
 
 
 @app.route('/clientes/<int:cid>/editar', methods=['POST'])
-@login_required
+@roles_required('admin', 'gerente', 'vendedor')
 def cliente_editar(cid):
-    nombre = request.form.get('nombre', '').strip()
-    apellido = request.form.get('apellido', '').strip()
-    email = request.form.get('email', '').strip() or None
-    telefono = request.form.get('telefono', '').strip() or None
-    direccion = request.form.get('direccion', '').strip() or None
+    cliente = db.session.get(Cliente, cid)
+    if not cliente:
+        flash('Cliente no encontrado.', 'warning')
+        return redirect(url_for('clientes'))
     try:
-        conn = get_db()
-        conn.autocommit = True
-        cur = conn.cursor()
-        cur.execute('''
-            UPDATE clientes SET nombre=%s, apellido=%s, email=%s, telefono=%s, direccion=%s
-            WHERE id=%s
-        ''', (nombre, apellido, email, telefono, direccion, cid))
-        cur.close()
-        conn.close()
+        cliente.nombre    = request.form.get('nombre', '').strip()
+        cliente.apellido  = request.form.get('apellido', '').strip()
+        cliente.email     = request.form.get('email', '').strip() or None
+        cliente.telefono  = request.form.get('telefono', '').strip() or None
+        cliente.direccion = request.form.get('direccion', '').strip() or None
+        db.session.commit()
         flash('Cliente actualizado.', 'success')
     except Exception as e:
+        db.session.rollback()
         flash(f'Error al actualizar: {e}', 'danger')
     return redirect(url_for('clientes'))
 
 
 @app.route('/clientes/<int:cid>/eliminar', methods=['POST'])
-@login_required
+@roles_required('admin')
 def cliente_eliminar(cid):
+    cliente = db.session.get(Cliente, cid)
+    if not cliente:
+        flash('Cliente no encontrado.', 'warning')
+        return redirect(url_for('clientes'))
     try:
-        conn = get_db()
-        conn.autocommit = True
-        cur = conn.cursor()
-        cur.execute('DELETE FROM clientes WHERE id = %s', (cid,))
-        cur.close()
-        conn.close()
+        db.session.delete(cliente)
+        db.session.commit()
         flash('Cliente eliminado.', 'success')
     except Exception as e:
+        db.session.rollback()
         flash(f'No se puede eliminar: {e}', 'danger')
     return redirect(url_for('clientes'))
 
 
+# ─── Ventas ──────────────────────────────────────────────────────────────────
+
 @app.route('/ventas')
-@login_required
+@roles_required('admin', 'gerente', 'vendedor', 'cajero')
 def ventas():
-    conn = get_db()
-    cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-    cur.execute('SELECT * FROM vista_ventas_detalle ORDER BY fecha DESC')
-    lista = cur.fetchall()
-    cur.close()
-    conn.close()
+    lista = db.session.execute(
+        text('SELECT * FROM vista_ventas_detalle ORDER BY fecha DESC')
+    ).mappings().fetchall()
     return render_template('ventas.html', ventas=lista)
 
 
 @app.route('/ventas/nueva', methods=['GET', 'POST'])
-@login_required
+@roles_required('admin', 'gerente', 'vendedor')
 def venta_nueva():
-    conn = get_db()
-    cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-
     if request.method == 'POST':
-        id_cliente = request.form.get('id_cliente')
-        id_empleado = request.form.get('id_empleado')
+        id_cliente   = request.form.get('id_cliente')
+        id_empleado  = request.form.get('id_empleado')
         productos_ids = request.form.getlist('producto_id[]')
-        cantidades = request.form.getlist('cantidad[]')
+        cantidades    = request.form.getlist('cantidad[]')
 
         if not productos_ids or not id_cliente or not id_empleado:
             flash('Completa todos los campos.', 'warning')
-            cur.execute('SELECT id, nombre FROM clientes ORDER BY nombre')
-            clientes = cur.fetchall()
-            cur.execute('SELECT id, nombre, apellido FROM empleados ORDER BY nombre')
-            empleados = cur.fetchall()
-            cur.execute('''
-                SELECT p.id, p.nombre, p.precio, p.stock, c.nombre AS categoria
-                FROM productos p
-                JOIN categorias c ON p.id_categoria = c.id
-                WHERE p.activo = TRUE AND p.stock > 0
-                ORDER BY p.nombre
-            ''')
-            prods = cur.fetchall()
-            cur.close()
-            conn.close()
-            return render_template('venta_nueva.html', clientes=clientes, empleados=empleados, productos=prods)
-
-        conn.autocommit = True
-        try:
-            cur.execute('BEGIN')
-            cur.execute(
-                'INSERT INTO ventas (id_cliente, id_empleado, total) VALUES (%s, %s, 0) RETURNING id',
-                (int(id_cliente), int(id_empleado))
-            )
-            venta_id = cur.fetchone()['id']
-            total = 0
-            for pid, qty in zip(productos_ids, cantidades):
-                pid = int(pid)
-                qty = int(qty)
-                cur.execute('SELECT precio, stock FROM productos WHERE id = %s FOR UPDATE', (pid,))
-                prod = cur.fetchone()
-                if prod['stock'] < qty:
-                    raise Exception(f'Stock insuficiente para producto ID {pid}')
-                subtotal = float(prod['precio']) * qty
-                total += subtotal
-                cur.execute(
-                    'INSERT INTO detalle_ventas (id_venta, id_producto, cantidad, precio_unitario, subtotal) VALUES (%s,%s,%s,%s,%s)',
-                    (venta_id, pid, qty, float(prod['precio']), subtotal)
-                )
-                cur.execute('UPDATE productos SET stock = stock - %s WHERE id = %s', (qty, pid))
-            cur.execute('UPDATE ventas SET total = %s WHERE id = %s', (total, venta_id))
-            cur.execute('COMMIT')
-            flash('Venta registrada correctamente.', 'success')
-            cur.close()
-            conn.close()
-            return redirect(url_for('venta_detalle', vid=venta_id))
-        except Exception as e:
-            cur.execute('ROLLBACK')
-            flash(f'Error — transacción revertida: {e}', 'danger')
-            cur.close()
-            conn.close()
             return redirect(url_for('venta_nueva'))
 
-    cur.execute('SELECT id, nombre, apellido FROM clientes ORDER BY nombre')
-    clientes = cur.fetchall()
-    cur.execute('SELECT id, nombre, apellido FROM empleados ORDER BY nombre')
-    empleados = cur.fetchall()
-    cur.execute('''
-        SELECT p.id, p.nombre, p.precio, p.stock, c.nombre AS categoria
-        FROM productos p
-        JOIN categorias c ON p.id_categoria = c.id
-        WHERE p.activo = TRUE AND p.stock > 0
-        ORDER BY p.nombre
-    ''')
-    prods = cur.fetchall()
-    cur.close()
-    conn.close()
-    return render_template('venta_nueva.html', clientes=clientes, empleados=empleados, productos=prods)
+        items = [{'id_producto': int(p), 'cantidad': int(q)}
+                 for p, q in zip(productos_ids, cantidades)]
+
+        conn = get_raw_conn()
+        conn.autocommit = True
+        try:
+            cur = conn.cursor()
+            cur.execute(
+                "CALL sp_registrar_venta(%s, %s, %s::jsonb, 0::integer, ''::text)",
+                (int(id_cliente), int(id_empleado), json.dumps(items))
+            )
+            row = cur.fetchone()
+            venta_id, mensaje = row[0], row[1]
+            cur.close()
+        except Exception as e:
+            flash(f'Error — transacción revertida: {e}', 'danger')
+            conn.close()
+            return redirect(url_for('venta_nueva'))
+        finally:
+            conn.close()
+
+        if venta_id > 0:
+            flash(mensaje, 'success')
+            return redirect(url_for('venta_detalle', vid=venta_id))
+        else:
+            flash(mensaje, 'danger')
+            return redirect(url_for('venta_nueva'))
+
+    clientes_list = db.session.execute(
+        text('SELECT id, nombre, apellido FROM clientes ORDER BY nombre')
+    ).mappings().fetchall()
+    empleados_list = db.session.execute(
+        text('SELECT id, nombre, apellido FROM empleados ORDER BY nombre')
+    ).mappings().fetchall()
+    prods_list = db.session.execute(
+        text('''
+            SELECT p.id, p.nombre, p.precio, p.stock, c.nombre AS categoria
+            FROM productos p
+            JOIN categorias c ON p.id_categoria = c.id
+            WHERE p.activo = TRUE AND p.stock > 0
+            ORDER BY p.nombre
+        ''')
+    ).mappings().fetchall()
+    return render_template('venta_nueva.html',
+                           clientes=clientes_list,
+                           empleados=empleados_list,
+                           productos=prods_list)
 
 
 @app.route('/ventas/<int:vid>')
-@login_required
+@roles_required('admin', 'gerente', 'vendedor', 'cajero')
 def venta_detalle(vid):
-    conn = get_db()
-    cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-    cur.execute('SELECT * FROM vista_ventas_detalle WHERE venta_id = %s', (vid,))
-    venta = cur.fetchone()
+    venta = db.session.execute(
+        text('SELECT * FROM vista_ventas_detalle WHERE venta_id = :vid'), {'vid': vid}
+    ).mappings().fetchone()
     if not venta:
         flash('Venta no encontrada.', 'warning')
-        cur.close()
-        conn.close()
         return redirect(url_for('ventas'))
-    cur.execute('''
-        SELECT dv.cantidad, dv.precio_unitario, dv.subtotal, p.nombre
-        FROM detalle_ventas dv
-        JOIN productos p ON dv.id_producto = p.id
-        WHERE dv.id_venta = %s
-    ''', (vid,))
-    detalle = cur.fetchall()
-    cur.close()
-    conn.close()
+    detalle = db.session.execute(
+        text('''
+            SELECT dv.cantidad, dv.precio_unitario, dv.subtotal, p.nombre
+            FROM detalle_ventas dv
+            JOIN productos p ON dv.id_producto = p.id
+            WHERE dv.id_venta = :vid
+        '''), {'vid': vid}
+    ).mappings().fetchall()
     return render_template('venta_detalle.html', venta=venta, detalle=detalle)
 
 
-@app.route('/reportes')
-@login_required
-def reportes():
-    conn = get_db()
-    cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+@app.route('/ventas/<int:vid>/anular', methods=['POST'])
+@roles_required('admin', 'gerente')
+def venta_anular(vid):
+    conn = get_raw_conn()
+    conn.autocommit = True
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            "CALL sp_anular_venta(%s, FALSE::boolean, ''::text)",
+            (vid,)
+        )
+        row = cur.fetchone()
+        exito, mensaje = row[0], row[1]
+        cur.close()
+        flash(mensaje, 'success' if exito else 'danger')
+    except Exception as e:
+        flash(f'Error: {e}', 'danger')
+    finally:
+        conn.close()
+    return redirect(url_for('venta_detalle', vid=vid))
 
-    cur.execute('''
+
+# ─── Reportes ────────────────────────────────────────────────────────────────
+
+@app.route('/reportes')
+@roles_required('admin', 'gerente')
+def reportes():
+    ventas_cliente = db.session.execute(text('''
         SELECT c.nombre, c.apellido,
-               COUNT(v.id) AS num_ventas,
-               SUM(v.total) AS total_compras,
-               AVG(v.total) AS promedio_venta,
-               MAX(v.total) AS venta_maxima
+               COUNT(v.id)   AS num_ventas,
+               SUM(v.total)  AS total_compras,
+               AVG(v.total)  AS promedio_venta,
+               MAX(v.total)  AS venta_maxima
         FROM clientes c
         JOIN ventas v ON c.id = v.id_cliente
         GROUP BY c.id, c.nombre, c.apellido
         HAVING COUNT(v.id) > 0
         ORDER BY total_compras DESC
-    ''')
-    ventas_cliente = cur.fetchall()
+    ''')).mappings().fetchall()
 
-    cur.execute('''
+    mas_vendidos = db.session.execute(text('''
         SELECT p.nombre, c.nombre AS categoria,
                SUM(dv.cantidad) AS total_vendido,
                SUM(dv.subtotal) AS ingresos_total
         FROM detalle_ventas dv
-        JOIN productos p ON dv.id_producto = p.id
+        JOIN productos p  ON dv.id_producto = p.id
         JOIN categorias c ON p.id_categoria = c.id
         GROUP BY p.id, p.nombre, c.nombre
         ORDER BY total_vendido DESC
         LIMIT 15
-    ''')
-    mas_vendidos = cur.fetchall()
+    ''')).mappings().fetchall()
 
-    cur.execute('''
-        SELECT nombre, stock, precio
-        FROM productos
+    stock_bajo = db.session.execute(text('''
+        SELECT nombre, stock, precio FROM productos
         WHERE activo = TRUE
           AND stock < (SELECT AVG(stock) FROM productos WHERE activo = TRUE)
         ORDER BY stock ASC
-    ''')
-    stock_bajo = cur.fetchall()
+    ''')).mappings().fetchall()
 
-    cur.execute('''
+    clientes_activos = db.session.execute(text('''
         SELECT c.id, c.nombre, c.apellido, c.email, c.telefono
         FROM clientes c
-        WHERE EXISTS (
-            SELECT 1 FROM ventas v WHERE v.id_cliente = c.id
-        )
+        WHERE EXISTS (SELECT 1 FROM ventas v WHERE v.id_cliente = c.id)
         ORDER BY c.nombre
-    ''')
-    clientes_activos = cur.fetchall()
+    ''')).mappings().fetchall()
 
-    cur.execute('''
+    ventas_mensuales = db.session.execute(text('''
         WITH ventas_mensuales AS (
-            SELECT DATE_TRUNC('month', fecha) AS mes,
-                   COUNT(*) AS num_ventas,
-                   SUM(total) AS total_mes,
-                   AVG(total) AS promedio_mes
-            FROM ventas
-            WHERE estado = 'completada'
-            GROUP BY DATE_TRUNC('month', fecha)
+            SELECT DATE_TRUNC(\'month\', fecha) AS mes,
+                   COUNT(*)    AS num_ventas,
+                   SUM(total)  AS total_mes,
+                   AVG(total)  AS promedio_mes
+            FROM ventas WHERE estado = \'completada\'
+            GROUP BY DATE_TRUNC(\'month\', fecha)
         )
         SELECT mes, num_ventas, total_mes, promedio_mes
-        FROM ventas_mensuales
-        ORDER BY mes DESC
-    ''')
-    ventas_mensuales = cur.fetchall()
+        FROM ventas_mensuales ORDER BY mes DESC
+    ''')).mappings().fetchall()
 
-    cur.close()
-    conn.close()
     return render_template('reportes.html',
                            ventas_cliente=ventas_cliente,
                            mas_vendidos=mas_vendidos,
@@ -500,27 +597,20 @@ def reportes():
 
 
 @app.route('/reportes/exportar-csv')
-@login_required
+@roles_required('admin', 'gerente')
 def exportar_csv():
-    conn = get_db()
-    cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-    cur.execute('''
+    rows = db.session.execute(text('''
         WITH ventas_mensuales AS (
-            SELECT DATE_TRUNC('month', fecha) AS mes,
-                   COUNT(*) AS num_ventas,
-                   SUM(total) AS total_mes,
-                   AVG(total) AS promedio_mes
-            FROM ventas
-            WHERE estado = 'completada'
-            GROUP BY DATE_TRUNC('month', fecha)
+            SELECT DATE_TRUNC(\'month\', fecha) AS mes,
+                   COUNT(*)    AS num_ventas,
+                   SUM(total)  AS total_mes,
+                   AVG(total)  AS promedio_mes
+            FROM ventas WHERE estado = \'completada\'
+            GROUP BY DATE_TRUNC(\'month\', fecha)
         )
         SELECT mes, num_ventas, total_mes, promedio_mes
-        FROM ventas_mensuales
-        ORDER BY mes DESC
-    ''')
-    rows = cur.fetchall()
-    cur.close()
-    conn.close()
+        FROM ventas_mensuales ORDER BY mes DESC
+    ''')).mappings().fetchall()
 
     output = io.StringIO()
     writer = csv.writer(output)
@@ -530,7 +620,7 @@ def exportar_csv():
             r['mes'].strftime('%Y-%m') if r['mes'] else '',
             r['num_ventas'],
             f"{r['total_mes']:.2f}",
-            f"{r['promedio_mes']:.2f}"
+            f"{r['promedio_mes']:.2f}",
         ])
     output.seek(0)
     return Response(
@@ -543,15 +633,10 @@ def exportar_csv():
 @app.route('/api/producto/<int:pid>')
 @login_required
 def api_producto(pid):
-    conn = get_db()
-    cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-    cur.execute('SELECT id, nombre, precio, stock FROM productos WHERE id = %s', (pid,))
-    prod = cur.fetchone()
-    cur.close()
-    conn.close()
+    prod = db.session.get(Producto, pid)
     if prod:
-        return jsonify({'id': prod['id'], 'nombre': prod['nombre'],
-                        'precio': float(prod['precio']), 'stock': prod['stock']})
+        return jsonify({'id': prod.id, 'nombre': prod.nombre,
+                        'precio': float(prod.precio), 'stock': prod.stock})
     return jsonify({'error': 'not found'}), 404
 
 

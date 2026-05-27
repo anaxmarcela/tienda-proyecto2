@@ -114,30 +114,38 @@
             <i class="bi bi-box-seam"></i> Productos
           </a>
         </li>
+        {% if session.rol in ['admin','gerente','vendedor','cajero'] %}
         <li class="nav-item">
           <a class="nav-link {% if request.endpoint in ['clientes','cliente_nuevo','cliente_editar','cliente_eliminar'] %}active{% endif %}"
              href="{{ url_for('clientes') }}">
             <i class="bi bi-people"></i> Clientes
           </a>
         </li>
+        {% endif %}
+        {% if session.rol in ['admin','gerente','vendedor','cajero'] %}
         <li class="nav-item">
           <a class="nav-link {% if request.endpoint == 'ventas' %}active{% endif %}"
              href="{{ url_for('ventas') }}">
             <i class="bi bi-receipt"></i> Ventas
           </a>
         </li>
+        {% endif %}
+        {% if session.rol in ['admin','gerente','vendedor'] %}
         <li class="nav-item">
           <a class="nav-link {% if request.endpoint == 'venta_nueva' %}active{% endif %}"
              href="{{ url_for('venta_nueva') }}">
             <i class="bi bi-cart-plus"></i> Nueva Venta
           </a>
         </li>
+        {% endif %}
+        {% if session.rol in ['admin','gerente'] %}
         <li class="nav-item">
           <a class="nav-link {% if request.endpoint == 'reportes' %}active{% endif %}"
              href="{{ url_for('reportes') }}">
             <i class="bi bi-bar-chart-line"></i> Reportes
           </a>
         </li>
+        {% endif %}
       </ul>
     </div>
 

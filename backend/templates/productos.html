@@ -4,9 +4,11 @@
 {% block content %}
 <div class="d-flex justify-content-between align-items-center mb-3">
   <h4 class="fw-bold mb-0"><i class="bi bi-box-seam"></i> Productos</h4>
+  {% if session.rol in ['admin','gerente'] %}
   <button class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#modalNuevo">
     <i class="bi bi-plus-lg"></i> Nuevo producto
   </button>
+  {% endif %}
 </div>
 
 <div class="card shadow-sm">
@@ -46,10 +48,17 @@
               {% endif %}
             </td>
             <td>
+              {% if session.rol in ['admin','gerente'] %}
               <button class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#modalEditar{{ p.id }}">
                 <i class="bi bi-pencil"></i>
               </button>
-              {% if p.activo %}
+              {% endif %}
+              {% if session.rol in ['admin','gerente','bodeguero'] %}
+              <button class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalStock{{ p.id }}" title="Ajustar stock">
+                <i class="bi bi-archive"></i>
+              </button>
+              {% endif %}
+              {% if session.rol == 'admin' and p.activo %}
               <form method="POST" action="{{ url_for('producto_eliminar', pid=p.id) }}" class="d-inline"
                     onsubmit="return confirm('¿Desactivar este producto?')">
                 <button class="btn btn-sm btn-outline-danger"><i class="bi bi-slash-circle"></i></button>
@@ -177,4 +186,40 @@
   </div>
 </div>
 {% endfor %}
+
+<!-- Modales Ajustar Stock -->
+{% if session.rol in ['admin','gerente','bodeguero'] %}
+{% for p in productos %}
+<div class="modal fade" id="modalStock{{ p.id }}" tabindex="-1">
+  <div class="modal-dialog modal-sm">
+    <div class="modal-content">
+      <form method="POST" action="{{ url_for('producto_stock', pid=p.id) }}">
+        <div class="modal-header bg-white">
+          <h5 class="modal-title fw-bold">Ajustar Stock</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <p class="small text-muted mb-2">{{ p.nombre }} — Stock actual: <strong>{{ p.stock }}</strong></p>
+          <div class="mb-2">
+            <label class="form-label">Operación</label>
+            <select name="operacion" class="form-select form-select-sm" required>
+              <option value="agregar">Agregar</option>
+              <option value="restar">Restar</option>
+            </select>
+          </div>
+          <div class="mb-2">
+            <label class="form-label">Cantidad *</label>
+            <input type="number" name="cantidad" class="form-control form-control-sm" min="1" value="1" required>
+          </div>
+        </div>
+        <div class="modal-footer bg-white">
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+          <button type="submit" class="btn btn-sm btn-primary">Aplicar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endfor %}
+{% endif %}
 {% endblock %}
